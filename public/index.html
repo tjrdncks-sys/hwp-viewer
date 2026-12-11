@@ -20,6 +20,9 @@
       <button id="btn-zoom-fit" class="text" aria-label="화면 폭에 맞춤">맞춤</button>
       <button id="btn-zoom-in" class="icon" aria-label="확대">+</button>
     </div>
+    <button id="btn-search" class="icon" title="문서 내 검색" aria-label="문서 내 검색" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
     <label class="btn-open" title="파일 열기">
       열기
       <input id="file-input" type="file" accept=".hwp,.hwpx,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/octet-stream,application/zip" hidden />
@@ -42,6 +45,13 @@
     <p id="status" role="status"></p>
   </main>
 
+  <div id="searchbar" hidden>
+    <input id="search-input" type="search" placeholder="문서에서 찾기" enterkeyhint="search" autocomplete="off" />
+    <span id="search-count"></span>
+    <button id="search-prev" class="icon" aria-label="이전 결과">&#8593;</button>
+    <button id="search-next" class="icon" aria-label="다음 결과">&#8595;</button>
+    <button id="search-close" class="icon" aria-label="검색 닫기">&times;</button>
+  </div>
   <div id="viewer" hidden>
     <div id="pages"></div>
   </div>

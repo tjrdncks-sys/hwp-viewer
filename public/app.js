@@ -139,6 +139,7 @@ function renderPage(p, i) {
       s.removeAttribute('height');
       s.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     }
+    paintHighlights(i);
   } catch (e) {
     console.error(e);
     p.el.classList.add('error');
@@ -197,6 +198,7 @@ function showViewer(name) {
   els.pageno.hidden = false;
   els.zoom.hidden = false;
   els.btnHome.hidden = false;
+  $('btn-search').hidden = false;
   els.title.textContent = name;
   document.title = `${name} - HWP 뷰어`;
   if (history.state?.view !== 'doc') history.pushState({ view: 'doc' }, '');
@@ -211,6 +213,7 @@ function closeDoc() {
   state.pages = [];
   if (state.doc) { try { state.doc.free(); } catch { /* 이미 해제됨 */ } }
   state.doc = null;
+  resetSearch();
 }
 
 function showHome() {
@@ -220,6 +223,7 @@ function showHome() {
   els.pageno.hidden = true;
   els.zoom.hidden = true;
   els.btnHome.hidden = true;
+  $('btn-search').hidden = true;
   els.title.textContent = 'HWP 뷰어';
   document.title = 'HWP 뷰어';
   renderRecent();
@@ -378,5 +382,221 @@ renderRecent();
 if (new URLSearchParams(location.search).has('shared')) openShared();
 else ensureReady().catch((e) => { els.status.textContent = `렌더러를 불러오지 못했습니다: ${e.message || e}`; });
 
+// ---------- 문서 내 검색 ----------
+// 페이지 SVG에는 글자마다 <text> 요소가 있다. 이 글자들을 이어 붙여 검색하고,
+// 찾은 글자 요소의 화면 위치에 형광펜 표시를 덧그린다. 띄어쓰기는 무시하고 찾는다.
+const search = {
+  index: null,        // [{ chars: string, map: number[] }] 페이지별 (글자 → <text> 순번)
+  building: null,     // 색인 생성 Promise
+  token: 0,           // 문서가 바뀌면 진행 중 작업 무효화
+  query: '',
+  matches: [],        // [{ page, els: number[] }]
+  cur: -1,
+};
+const sEls = {
+  bar: $('searchbar'), input: $('search-input'), count: $('search-count'),
+  prev: $('search-prev'), next: $('search-next'),
+};
+const normQuery = (q) => q.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+
+function parsePageText(svgText) {
+  let root = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  if (root.querySelector('parsererror')) root = new DOMParser().parseFromString(svgText, 'text/html');
+  let chars = '';
+  const map = [];
+  root.querySelectorAll('text').forEach((el, k) => {
+    for (const ch of el.textContent.normalize('NFC')) {
+      if (/\s/.test(ch)) continue;
+      const low = ch.toLowerCase();
+      chars += low;
+      for (let j = 0; j < low.length; j++) map.push(k);
+    }
+  });
+  return { chars, map };
+}
+
+function buildIndex() {
+  if (search.index) return Promise.resolve(search.index);
+  if (search.building) return search.building;
+  const token = search.token;
+  const doc = state.doc;
+  search.building = (async () => {
+    const n = state.pages.length;
+    const out = [];
+    let t = performance.now();
+    for (let i = 0; i < n; i++) {
+      if (token !== search.token) throw new Error('cancelled');
+      let page = { chars: '', map: [] };
+      try { page = parsePageText(doc.renderPageSvg(i)); } catch (e) { console.warn('검색 색인 실패', i, e); }
+      out.push(page);
+      if (performance.now() - t > 40) { // 화면이 멈추지 않도록 틈틈이 양보
+        sEls.count.textContent = `색인 ${i + 1}/${n}`;
+        await new Promise((r) => setTimeout(r, 0));
+        t = performance.now();
+      }
+    }
+    if (token !== search.token) throw new Error('cancelled');
+    search.index = out;
+    return out;
+  })();
+  search.building.catch(() => {}).finally(() => { if (token === search.token) search.building = null; });
+  return search.building;
+}
+
+async function runSearch(raw, { jump = true } = {}) {
+  const q = normQuery(raw);
+  search.query = q;
+  search.matches = [];
+  search.cur = -1;
+  if (!q) { updateSearchUI(); repaintAll(); return; }
+  let index;
+  try { index = await buildIndex(); } catch { return; }
+  if (q !== search.query) return; // 그 사이 검색어가 바뀜
+  for (let pg = 0; pg < index.length; pg++) {
+    const { chars, map } = index[pg];
+    let from = 0;
+    for (;;) {
+      const at = chars.indexOf(q, from);
+      if (at < 0) break;
+      search.matches.push({ page: pg, els: [...new Set(map.slice(at, at + q.length))] });
+      from = at + q.length;
+    }
+  }
+  if (search.matches.length) {
+    // 지금 보고 있는 쪽 이후의 첫 결과부터
+    const here = currentPage();
+    const k = search.matches.findIndex((m) => m.page >= here);
+    search.cur = k >= 0 ? k : 0;
+  }
+  updateSearchUI();
+  repaintAll();
+  if (jump && search.cur >= 0) goToMatch(search.cur);
+}
+
+function updateSearchUI() {
+  const n = search.matches.length;
+  if (!search.query) sEls.count.textContent = '';
+  else sEls.count.textContent = n ? `${search.cur + 1}/${n}` : '없음';
+  sEls.prev.disabled = sEls.next.disabled = n === 0;
+}
+
+function paintHighlights(pg) {
+  const p = state.pages[pg];
+  if (!p) return;
+  p.el.querySelector('.hl-layer')?.remove();
+  if (!p.rendered || !search.matches.length) return;
+  const svg = p.el.querySelector('svg');
+  if (!svg) return;
+  const texts = svg.querySelectorAll('text');
+  const pr = p.el.getBoundingClientRect();
+  if (!pr.width || !pr.height) return;
+  let layer = null;
+  search.matches.forEach((m, mi) => {
+    if (m.page !== pg) return;
+    for (const k of m.els) {
+      const t = texts[k];
+      if (!t) continue;
+      const r = t.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (!layer) { layer = document.createElement('div'); layer.className = 'hl-layer'; }
+      const d = document.createElement('div');
+      d.className = mi === search.cur ? 'hl cur' : 'hl';
+      // 쪽 크기에 대한 비율로 저장해서 확대/축소해도 위치가 유지되게 함
+      d.style.left = `${((r.left - pr.left) / pr.width) * 100}%`;
+      d.style.top = `${((r.top - pr.top) / pr.height) * 100}%`;
+      d.style.width = `${(r.width / pr.width) * 100}%`;
+      d.style.height = `${(r.height / pr.height) * 100}%`;
+      layer.appendChild(d);
+    }
+  });
+  if (layer) p.el.appendChild(layer);
+}
+
+function repaintAll() {
+  state.pages.forEach((p, i) => { if (p.rendered || p.el.querySelector('.hl-layer')) paintHighlights(i); });
+}
+
+function goToMatch(k) {
+  const m = search.matches[k];
+  if (!m) return;
+  const prevPage = search.matches[search.cur]?.page;
+  search.cur = k;
+  updateSearchUI();
+  const p = state.pages[m.page];
+  const v = els.viewer;
+  if (!p.rendered) renderPage(p, m.page); // 아직 안 그린 쪽이면 바로 그림
+  else paintHighlights(m.page);
+  if (prevPage != null && prevPage !== m.page) paintHighlights(prevPage);
+  const mark = p.el.querySelector('.hl.cur');
+  const vr = v.getBoundingClientRect();
+  if (mark) {
+    const r = mark.getBoundingClientRect();
+    v.scrollTop += r.top - vr.top - v.clientHeight * 0.4;
+    if (r.left < vr.left + 8 || r.right > vr.right - 8) v.scrollLeft += r.left - vr.left - v.clientWidth / 2 + r.width / 2;
+  } else {
+    v.scrollTop = p.el.offsetTop - 8;
+  }
+}
+
+function step(dir) {
+  const n = search.matches.length;
+  if (!n) return;
+  goToMatch((search.cur + dir + n) % n);
+}
+
+function openSearch() {
+  if (!state.doc) return;
+  sEls.bar.hidden = false;
+  document.body.classList.add('searching');
+  sEls.input.focus();
+  sEls.input.select();
+  buildIndex().catch(() => {}).then(() => { if (!search.query) updateSearchUI(); });
+}
+
+function closeSearch() {
+  sEls.bar.hidden = true;
+  document.body.classList.remove('searching');
+  search.query = '';
+  search.matches = [];
+  search.cur = -1;
+  updateSearchUI();
+  repaintAll();
+}
+
+function resetSearch() {
+  search.token++;
+  search.index = null;
+  search.building = null;
+  search.query = '';
+  search.matches = [];
+  search.cur = -1;
+  sEls.input.value = '';
+  sEls.bar.hidden = true;
+  document.body.classList.remove('searching');
+  updateSearchUI();
+}
+
+let searchTimer = 0;
+sEls.input.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => runSearch(sEls.input.value), 350);
+});
+sEls.input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    clearTimeout(searchTimer);
+    if (normQuery(sEls.input.value) !== search.query) runSearch(sEls.input.value);
+    else step(e.shiftKey ? -1 : 1);
+    sEls.input.blur(); // 휴대폰 키보드를 내려서 결과가 보이게
+  } else if (e.key === 'Escape') closeSearch();
+});
+sEls.prev.onclick = () => step(-1);
+sEls.next.onclick = () => step(1);
+$('search-close').onclick = closeSearch;
+$('btn-search').onclick = () => (sEls.bar.hidden ? openSearch() : closeSearch());
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.doc) { e.preventDefault(); openSearch(); }
+});
+
 // 테스트용
-window.__hwp = { openBytes, state };
+window.__hwp = { openBytes, state, search, runSearch, step };
