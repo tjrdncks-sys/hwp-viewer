@@ -1,0 +1,21 @@
+const { chromium, devices } = require('playwright');
+const [url, sample, out] = process.argv.slice(2);
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ ...devices['Pixel 7'], deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => console.log('[pageerror]', e.message));
+  p.on('console', (m) => { if (m.type() === 'error') console.log('[console]', m.text().slice(0, 200)); });
+  await p.goto(url);
+  await p.setInputFiles('#file-input-2', sample);
+  await p.waitForFunction(() => document.getElementById('busy').hidden && window.__hwp.state.pages.length, null, { timeout: 180000 });
+  await p.waitForTimeout(800);
+  console.log('pages', await p.evaluate(() => window.__hwp.state.pages.length), 'pageno', await p.textContent('#pageno'));
+  await p.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready, null, { timeout: 180000 });
+  const sw = await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; return { active: !!r.active, scope: r.scope }; });
+  console.log('sw', JSON.stringify(sw));
+  const m = await p.evaluate(async () => { const r = await fetch('./manifest.webmanifest'); return r.ok; });
+  console.log('manifest ok', m);
+  await p.screenshot({ path: out });
+  await b.close();
+})();
