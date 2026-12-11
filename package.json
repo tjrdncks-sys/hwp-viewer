@@ -1,0 +1,18 @@
+{
+  "name": "hwp-viewer",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/noto-sans-kr": "^5.3.2",
+    "@fontsource/noto-serif-kr": "^5.3.2",
+    "@rhwp/core": "^0.9.2",
+    "pretendard": "^1.3.9"
+  }
+}
