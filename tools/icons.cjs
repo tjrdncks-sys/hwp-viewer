@@ -6,7 +6,7 @@ const svg = (pad) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 5
 <path d="M300 90v70h70z" fill="#c9d6ea"/>
 <rect x="170" y="210" width="170" height="16" rx="8" fill="#1f3b63"/><rect x="170" y="250" width="170" height="16" rx="8" fill="#1f3b63"/>
 <rect x="170" y="290" width="120" height="16" rx="8" fill="#1f3b63"/>
-<text x="255" y="395" font-family="sans-serif" font-weight="700" font-size="58" fill="#1f3b63" text-anchor="middle">HWP</text></g></svg>`;
+<rect x="170" y="330" width="170" height="16" rx="8" fill="#1f3b63"/><rect x="170" y="370" width="90" height="16" rx="8" fill="#1f3b63"/></g></svg>`;
 const b = await chromium.launch();
 const p = await b.newPage();
 for (const [name, size, pad] of [['icon-192', 192, 1], ['icon-512', 512, 1], ['icon-maskable-512', 512, 0.78]]) {

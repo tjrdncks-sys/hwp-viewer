@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1f3b63" />
-  <title>HWP 뷰어</title>
+  <title>문서 뷰어</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -14,7 +14,7 @@
 <body>
   <header id="bar">
     <button id="btn-home" class="icon" title="처음 화면" aria-label="처음 화면" hidden>&#8592;</button>
-    <div id="title">HWP 뷰어</div>
+    <div id="title">문서 뷰어</div>
     <div id="zoom" hidden>
       <button id="btn-zoom-out" class="icon" aria-label="축소">&minus;</button>
       <button id="btn-zoom-fit" class="text" aria-label="화면 폭에 맞춤">맞춤</button>
@@ -25,18 +25,18 @@
     </button>
     <label class="btn-open" title="파일 열기">
       열기
-      <input id="file-input" type="file" accept=".hwp,.hwpx,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/octet-stream,application/zip" hidden />
+      <input id="file-input" type="file" accept=".hwp,.hwpx,.pdf,.xlsx,.xlsm,.xls,.csv,.tsv,.ods,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel,text/csv,text/comma-separated-values,text/tab-separated-values,application/vnd.oasis.opendocument.spreadsheet,application/octet-stream,application/zip" hidden />
     </label>
   </header>
 
   <main id="home">
     <section class="intro">
-      <p>HWP·HWPX 파일을 선택하면 페이지 모양 그대로 보여줍니다.</p>
+      <p>HWP·HWPX·PDF·엑셀(xlsx·xls·csv) 파일을 선택하면<br />원본 모양에 가깝게 보여줍니다.</p>
       <label class="big-open">
         파일 열기
-        <input id="file-input-2" type="file" accept=".hwp,.hwpx,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/octet-stream,application/zip" hidden />
+        <input id="file-input-2" type="file" accept=".hwp,.hwpx,.pdf,.xlsx,.xlsm,.xls,.csv,.tsv,.ods,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel,text/csv,text/comma-separated-values,text/tab-separated-values,application/vnd.oasis.opendocument.spreadsheet,application/octet-stream,application/zip" hidden />
       </label>
-      <p class="hint">다른 앱(파일, 메신저 등)에서 <b>공유 → HWP 뷰어</b>를 눌러도 열 수 있습니다.<br />파일은 휴대폰 안에서만 처리되며 어디에도 전송되지 않습니다.</p>
+      <p class="hint">다른 앱(파일, 메신저 등)에서 <b>공유 → 문서 뷰어</b>를 눌러도 열 수 있습니다.<br />파일은 휴대폰 안에서만 처리되며 어디에도 전송되지 않습니다.</p>
     </section>
     <section id="recent-wrap" hidden>
       <div class="recent-head"><h2>최근 파일</h2><button id="btn-clear-recent" class="link">목록 지우기</button></div>
@@ -54,6 +54,10 @@
   </div>
   <div id="viewer" hidden>
     <div id="pages"></div>
+  </div>
+  <div id="sheetview" hidden>
+    <div id="sheet-scroll"><div id="sheet-inner"></div></div>
+    <nav id="sheet-tabs" aria-label="시트"></nav>
   </div>
   <div id="pageno" hidden></div>
   <div id="busy" hidden><div class="spinner"></div><div id="busy-text">여는 중…</div></div>
