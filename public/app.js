@@ -125,7 +125,7 @@ function renderPage(p, i) {
   if (p.rendered || !state.doc) return;
   p.rendered = true;
   try {
-    const svg = state.doc.renderPageSvg(i);
+    const svg = uniquifySvgIds(state.doc.renderPageSvg(i), `pg${i}-`);
     p.el.classList.remove('error');
     p.el.innerHTML = svg;
     const s = p.el.querySelector('svg');
@@ -145,6 +145,15 @@ function renderPage(p, i) {
     p.el.classList.add('error');
     p.el.dataset.error = `${i + 1}쪽을 그리지 못했습니다.`;
   }
+}
+
+// 렌더러는 쪽마다 잘라내기 영역 등의 id를 1번부터 다시 매긴다(cell-clip-17 등).
+// 여러 쪽을 한 화면에 넣으면 id가 겹쳐 다른 쪽의 잘라내기 영역이 적용되므로 쪽별 접두어를 붙인다.
+function uniquifySvgIds(svg, prefix) {
+  return svg
+    .replace(/\bid=(["'])([^"']+)\1/g, (m, q, id) => `id=${q}${prefix}${id}${q}`)
+    .replace(/url\(\s*(["']?)#([^)"'\s]+)\1\s*\)/g, (m, q, id) => `url(${q}#${prefix}${id}${q})`)
+    .replace(/\b((?:xlink:)?href)=(["'])#([^"']+)\2/g, (m, attr, q, id) => `${attr}=${q}#${prefix}${id}${q}`);
 }
 
 function fitScale() {
@@ -599,4 +608,4 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 테스트용
-window.__hwp = { openBytes, state, search, runSearch, step };
+window.__hwp = { openBytes, state, search, runSearch, step, renderPage };
