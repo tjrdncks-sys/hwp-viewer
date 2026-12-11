@@ -3,11 +3,12 @@
 // - xls/csv/ods(또는 ExcelJS 실패 시): SheetJS로 값·합친 셀·열 너비 위주로 읽는다
 // - 숫자·날짜 표시 형식은 SheetJS의 형식 변환기(SSF)를 쓴다
 import { els, normQuery, attachPinch, toast } from './ui.js';
-import { unzipSync } from '../vendor/fflate/fflate.js';
+import { unzipSync, zipSync } from '../vendor/fflate/fflate.js';
 
 const VENDOR = new URL('../vendor/', import.meta.url).href;
 const MAX_CELLS = 60000;   // 한 시트에 그릴 최대 칸 수(휴대폰 성능 보호)
 const MAX_COLS = 200;
+const FILLER_COLS = 3;     // 끝 열 뒤에 덧붙이는 빈 열
 const HDR_W = 40;           // 행 번호 칸 너비
 const HDR_H = 22;           // 열 이름 칸 높이
 
@@ -284,6 +285,33 @@ function decodeText(bytes) {
 }
 
 // ---------- 열기 ----------
+// 한셀 등은 XML 태그에 접두어(<x:worksheet>)를 붙여 저장한다. 엑셀은 읽지만 ExcelJS는 못 읽으므로
+// 접두어를 떼어 엑셀이 저장하는 모양으로 바꾼다. 바꿀 게 없으면 null.
+const DEFAULT_NS = /spreadsheetml\/2006\/main$|extended-properties$|package\/2006\/relationships$|package\/2006\/content-types$/;
+function unprefixXlsx(bytes) {
+  const files = unzipSync(bytes);
+  const dec = new TextDecoder(), enc = new TextEncoder();
+  let changed = 0;
+  const out = {};
+  for (const [name, data] of Object.entries(files)) {
+    out[name] = [data, { level: 0 }];
+    if (!/\.(xml|rels)$/i.test(name)) continue;
+    const xml = dec.decode(data);
+    const m = xml.match(/^\uFEFF?(?:<\?xml[^>]*\?>)?\s*<([A-Za-z_][\w.-]*):[A-Za-z_]/);
+    if (!m) continue;
+    const p = m[1];
+    // 엑셀이 접두어 없이 쓰는 이름공간만 대상 (core.xml의 cp:, 테마의 a: 등은 원래 접두어를 씀)
+    const ns = xml.match(new RegExp(`\\sxmlns:${p}=["']([^"']+)["']`))?.[1] || '';
+    if (!DEFAULT_NS.test(ns) || /\sxmlns=["']/.test(xml.slice(0, 2000))) continue;
+    const fixed = xml
+      .replace(new RegExp(`<(/?)${p}:`, 'g'), '<$1')
+      .replace(new RegExp(`\\sxmlns:${p}=`), ' xmlns=');
+    out[name] = [enc.encode(fixed), { level: 0 }];
+    changed++;
+  }
+  return changed ? zipSync(out) : null;
+}
+
 export async function loadWorkbook(bytes, ext) {
   const XLSX = await loadXLSX();
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
@@ -302,7 +330,9 @@ export async function loadWorkbook(bytes, ext) {
     try {
       const ExcelJS = await loadExcelJS();
       const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      let src = bytes;
+      try { src = unprefixXlsx(bytes) || bytes; } catch (e) { console.warn('XML 정리 실패', e); }
+      await wb.xlsx.load(src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength));
       const sheets = excelJsSheets(wb, XLSX);
       if (sheets.length) return { sheets, notes };
     } catch (e) {
@@ -379,6 +409,8 @@ function buildSheetHtml(sh) {
   const visCols = [];
   for (let c = 1; c <= Math.min(sh.cols, MAX_COLS); c++) if (!sh.colHidden[c]) visCols.push(c);
   if (!visCols.length) visCols.push(1);
+  // 마지막 열 뒤에도 빈 열을 몇 개 두어, 엑셀처럼 긴 글자가 오른쪽으로 넘쳐 보이게 함
+  if (sh.cols <= MAX_COLS) for (let c = sh.cols + 1; c <= sh.cols + FILLER_COLS; c++) visCols.push(c);
   const maxRows = Math.min(sh.rows, Math.max(200, Math.floor(MAX_CELLS / visCols.length)));
   const visRows = [];
   for (let r = 1; r <= Math.max(1, maxRows); r++) if (!sh.rowHidden[r]) visRows.push(r);
@@ -416,7 +448,7 @@ function buildSheetHtml(sh) {
       let attrs = ` data-a="${r}_${c}"`;
       if (m) attrs += `${m.cs > 1 ? ` colspan="${m.cs}"` : ''}${m.rs > 1 ? ` rowspan="${m.rs}"` : ''}`;
       if (!info) { html += `<td${attrs}></td>`; continue; }
-      let h = info.h || (info.kind === 'n' ? 'right' : info.kind === 'b' ? 'center' : 'left');
+      let h = (info.h && info.h !== 'general' ? info.h : '') || (info.kind === 'n' ? 'right' : info.kind === 'b' ? 'center' : 'left');
       if (h === 'centerContinuous') h = 'center';
       if (h === 'fill' || h === 'justify' || h === 'distributed') h = 'left';
       const va = info.v === 'top' ? 'flex-start' : info.v === 'middle' || info.v === 'center' ? 'center' : 'flex-end';
