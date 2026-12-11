@@ -1,4 +1,5 @@
 import init, { HwpDocument } from './vendor/rhwp/rhwp.js';
+import { unzipSync, zipSync, strFromU8, strToU8 } from './vendor/fflate/fflate.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -37,7 +38,7 @@ async function loadFonts() {
 }
 
 // ---------- 문서 표시 ----------
-const state = { doc: null, pages: [], scale: 1, fit: true, maxW: 0, observer: null, name: '' };
+const state = { doc: null, pages: [], scale: 1, fit: true, maxW: 0, observer: null, name: '', openId: 0 };
 
 function showBusy(text) { els.busyText.textContent = text; els.busy.hidden = false; }
 function hideBusy() { els.busy.hidden = true; }
@@ -62,6 +63,7 @@ async function openBytes(bytes, name, { remember = true } = {}) {
     buildPages();
     showViewer(name);
     if (remember) saveRecent(name, bytes).catch(() => {});
+    if (isZip(bytes)) checkLayout(bytes, name, state.openId);
   } catch (e) {
     console.error(e);
     showHome();
@@ -90,7 +92,7 @@ function pageSize(i) {
   return { w: 793.7, h: 1122.5 }; // A4
 }
 
-function buildPages() {
+function buildPages({ keepView = false } = {}) {
   const n = state.doc.pageCount();
   els.pages.textContent = '';
   state.pages = [];
@@ -104,13 +106,19 @@ function buildPages() {
     state.pages.push({ el, w, h, rendered: false });
     state.maxW = Math.max(state.maxW, w);
   }
-  state.fit = true;
-  applyScale(fitScale());
+  if (keepView && !state.fit) {
+    const s = state.scale;
+    state.scale = 1;
+    applyScale(s);
+  } else {
+    state.fit = true;
+    applyScale(fitScale());
+  }
 
   state.observer?.disconnect();
   state.observer = new IntersectionObserver(onIntersect, { root: els.viewer, rootMargin: '150% 0px' });
   for (const p of state.pages) state.observer.observe(p.el);
-  els.viewer.scrollTop = 0;
+  if (!keepView) els.viewer.scrollTop = 0;
 }
 
 function onIntersect(entries) {
@@ -216,6 +224,7 @@ function showViewer(name) {
 }
 
 function closeDoc() {
+  state.openId++; // 진행 중인 배치 검사 취소
   state.observer?.disconnect();
   state.observer = null;
   els.pages.textContent = '';
@@ -390,6 +399,130 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 renderRecent();
 if (new URLSearchParams(location.search).has('shared')) openShared();
 else ensureReady().catch((e) => { els.status.textContent = `렌더러를 불러오지 못했습니다: ${e.message || e}`; });
+
+// ---------- 줄 배치 보정 (HWPX) ----------
+// 일부 HWPX는 줄 위치 정보가 문단당 1개뿐이거나 비어 있다. 렌더러가 이 정보를 일부만 믿고
+// 일부는 새로 계산하면서 문단이 겹치거나 표 칸 글자가 잘리는 경우가 있다.
+// 문서를 먼저 그대로 보여준 뒤, 뒤에서 겹침·잘림을 검사하고, 줄 정보를 지운 판이
+// 실제로 더 나을 때만 바꿔서 보여준다. (정상 문서는 줄 정보를 지우면 오히려 원본과 달라지므로 손대지 않는다.)
+const isZip = (b) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b;
+
+function stripLinesegs(bytes) {
+  const files = unzipSync(bytes);
+  const out = {};
+  let changed = 0;
+  for (const [name, data] of Object.entries(files)) {
+    if (/^Contents\/section\d+\.xml$/i.test(name)) {
+      const xml = strFromU8(data);
+      const fixed = xml.replace(/<(\w+:)?linesegarray\b[^>]*?(?:\/>|>[\s\S]*?<\/\1?linesegarray>)/g, '');
+      if (fixed !== xml) changed++;
+      out[name] = [strToU8(fixed), { level: 0 }];
+    } else {
+      out[name] = [data, { level: 0 }];
+    }
+  }
+  return changed ? zipSync(out) : null;
+}
+
+// 쪽마다 (1) 서로 다른 문단 글자가 겹치는 곳, (2) 표 칸 밖으로 잘린 글자 수를 센다.
+function pageProblems(doc, i) {
+  let n = 0;
+  const runs = JSON.parse(doc.getPageTextLayout(i)).runs.filter((r) => r.text && r.text.trim() && r.w > 0 && r.h > 0);
+  const key = (r) => `${r.parentParaIdx ?? ''}/${r.controlIdx ?? ''}/${r.cellIdx ?? ''}/${r.paraIdx}`;
+  for (let a = 0; a < runs.length; a++) {
+    for (let c = a + 1; c < runs.length; c++) {
+      const A = runs[a], C = runs[c];
+      if (key(A) === key(C)) continue;
+      const ix = Math.min(A.x + A.w, C.x + C.w) - Math.max(A.x, C.x);
+      const iy = Math.min(A.y + A.h, C.y + C.h) - Math.max(A.y, C.y);
+      if (ix > 0 && iy > 0 && ix * iy > 0.3 * Math.min(A.w * A.h, C.w * C.h)) n++;
+    }
+  }
+  const svg = new DOMParser().parseFromString(doc.renderPageSvg(i), 'image/svg+xml');
+  const clips = {};
+  svg.querySelectorAll('clipPath').forEach((c) => {
+    const r = c.querySelector('rect');
+    if (r && /cell/.test(c.id)) clips[c.id] = [+r.getAttribute('y'), +r.getAttribute('y') + +r.getAttribute('height')];
+  });
+  svg.querySelectorAll('g[clip-path]').forEach((g) => {
+    const cr = clips[(g.getAttribute('clip-path').match(/#([^)'"]+)/) || [])[1]];
+    if (!cr) return;
+    g.querySelectorAll(':scope > text').forEach((t) => {
+      const fs = +t.getAttribute('font-size') || 0;
+      if (!fs || !t.textContent.trim()) return;
+      let y = t.getAttribute('y');
+      if (y == null) y = ((t.getAttribute('transform') || '').match(/translate\([^,]+,\s*([-\d.]+)/) || [])[1];
+      y = +y;
+      if (Number.isFinite(y) && (y + 0.12 * fs > cr[1] + 1 || y - 0.8 * fs < cr[0] - 1)) n++;
+    });
+  });
+  return n;
+}
+
+// 문서 전체 문제 수. 화면이 멈추지 않게 틈틈이 양보하고, 다른 문서를 열면 null.
+async function countProblems(doc, id, limit = Infinity) {
+  let total = 0;
+  let t = performance.now();
+  for (let i = 0, n = doc.pageCount(); i < n; i++) {
+    try { total += pageProblems(doc, i); } catch (e) { console.warn('배치 검사 실패', i, e); }
+    if (total >= limit) return total;
+    if (performance.now() - t > 30) {
+      await new Promise((r) => setTimeout(r, 0));
+      if (id !== state.openId) return null;
+      t = performance.now();
+    }
+  }
+  return id === state.openId ? total : null;
+}
+
+async function checkLayout(bytes, name, id) {
+  try {
+    if (!JSON.parse(state.doc.getValidationWarnings()).count) return; // 줄 정보가 완전한 문서
+  } catch { return; }
+  const before = await countProblems(state.doc, id);
+  if (!before) return;
+  let fixed = null;
+  try {
+    const fixedBytes = stripLinesegs(bytes);
+    if (!fixedBytes) return;
+    fixed = new HwpDocument(fixedBytes);
+    try { fixed.setFileName(name); } catch { /* 선택 기능 */ }
+    const after = await countProblems(fixed, id, before);
+    if (after == null || after >= before || id !== state.openId) { fixed.free(); return; }
+    console.info(`줄 배치 보정: 문제 ${before} → ${after}`);
+    swapDoc(fixed);
+    toast('글자 겹침·잘림이 있어 줄 배치를 다시 계산했습니다');
+  } catch (e) {
+    console.warn('줄 배치 보정 실패', e);
+    try { fixed?.free(); } catch { /* 무시 */ }
+  }
+}
+
+function swapDoc(doc) {
+  const v = els.viewer;
+  const page = currentPage();
+  const p = state.pages[page];
+  const frac = p ? (v.scrollTop - p.el.offsetTop) / (p.el.offsetHeight || 1) : 0;
+  const old = state.doc;
+  state.observer?.disconnect();
+  resetSearch();
+  state.doc = doc;
+  try { old.free(); } catch { /* 무시 */ }
+  buildPages({ keepView: true });
+  const np = state.pages[Math.min(page, state.pages.length - 1)];
+  if (np) v.scrollTop = np.el.offsetTop + frac * np.el.offsetHeight;
+  updatePageNo();
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+}
 
 // ---------- 문서 내 검색 ----------
 // 페이지 SVG에는 글자마다 <text> 요소가 있다. 이 글자들을 이어 붙여 검색하고,
@@ -608,4 +741,4 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 테스트용
-window.__hwp = { openBytes, state, search, runSearch, step, renderPage };
+window.__hwp = { openBytes, state, search, runSearch, step, renderPage, countProblems };

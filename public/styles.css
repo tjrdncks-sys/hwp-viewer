@@ -48,3 +48,5 @@ body.searching #viewer { top: calc(100px + env(safe-area-inset-top)); }
 .hl-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .hl { position: absolute; background: rgba(255, 214, 0, .45); border-radius: 2px; }
 .hl.cur { background: rgba(255, 120, 0, .55); outline: 2px solid rgba(230, 90, 0, .9); }
+#toast { position: fixed; left: 50%; bottom: calc(56px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 30; max-width: calc(100% - 32px); background: rgba(20,24,30,.88); color: #fff; font-size: 14px; line-height: 1.4; padding: 10px 14px; border-radius: 10px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }

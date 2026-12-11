@@ -11,6 +11,9 @@ mkdirSync(join(out, 'vendor/fonts'), { recursive: true });
 for (const f of ['rhwp.js', 'rhwp_bg.wasm', 'LICENSE']) {
   cpSync(join('node_modules/@rhwp/core', f), join(out, 'vendor/rhwp', f));
 }
+mkdirSync(join(out, 'vendor/fflate'), { recursive: true });
+cpSync('node_modules/fflate/esm/browser.js', join(out, 'vendor/fflate/fflate.js'));
+cpSync('node_modules/fflate/LICENSE', join(out, 'vendor/fflate/LICENSE'));
 
 let css = '';
 for (const fam of ['noto-serif-kr', 'noto-sans-kr']) {
