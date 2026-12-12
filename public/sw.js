@@ -26,6 +26,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
+  if (url.pathname.includes('/apk/')) return; // 앱 설치 파일은 캐시하지 않고 바로 내려받기
 
   // 다른 앱의 "공유"로 받은 파일: 임시 저장 후 앱 화면으로 이동
   if (event.request.method === 'POST' && url.pathname.endsWith('/share-target')) {

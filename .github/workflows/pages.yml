@@ -22,8 +22,12 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      # 웹앱 + 안드로이드 설치 파일(apk/ 폴더, 오프라인 캐시 대상 아님)
+      - run: |
+          cp -r public site
+          if [ -d apk ]; then mkdir -p site/apk && cp apk/*.apk site/apk/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

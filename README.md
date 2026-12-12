@@ -37,7 +37,7 @@ python3 -m http.server 8765 -d public   # PC에서 확인: http://localhost:8765
 ## 안드로이드 앱(APK)
 `android/` 폴더는 위 웹앱(`public/`)을 통째로 넣은 WebView 앱입니다. 인터넷 없이 동작하고, 휴대폰의 **연결 앱**(파일 열기)과 **공유** 목록에 "문서 뷰어"로 나타납니다.
 
-설치: 저장소의 Releases에서 `doc-viewer-*.apk`를 휴대폰으로 내려받아 실행 → "출처를 알 수 없는 앱 설치" 허용.
+설치: 휴대폰에서 https://tjrdncks-sys.github.io/hwp-viewer/apk/doc-viewer.apk 를 내려받아 실행 → "출처를 알 수 없는 앱 설치" 허용. (`apk/doc-viewer.apk`를 바꿔 올리면 Pages 배포 때 같이 올라감)
 
 빌드(Android SDK, JDK 17 이상 필요):
 ```bash
