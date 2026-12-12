@@ -288,8 +288,33 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------- 시작 ----------
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 등록 실패', e));
+// 안드로이드 앱(APK) 안에서는 파일이 앱에 들어 있으므로 오프라인 캐시(서비스 워커)가 필요 없다
+const inApp = !!window.DocViewerApp;
+if (!inApp && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 등록 실패', e));
+
+// 앱의 "연결 앱"·"공유"·파일 선택으로 받은 파일
+async function openFromApp(url, name) {
+  els.status.textContent = '';
+  showBusy(`${name} 불러오는 중…`);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('파일을 읽을 권한이 없거나 파일이 없습니다.');
+    await openBytes(new Uint8Array(await res.arrayBuffer()), name);
+  } catch (e) {
+    hideBusy();
+    const msg = `파일을 열지 못했습니다: ${name}\n${e.message || e}`;
+    if (state.kind) toast(msg, 5000); else els.status.textContent = msg;
+  }
+}
+window.__appCheckPending = () => {
+  if (!inApp) return;
+  const s = window.DocViewerApp.takePending();
+  if (!s) return;
+  try { const { url, name } = JSON.parse(s); openFromApp(url, name); } catch (e) { console.warn(e); }
+};
+if (inApp) document.body.classList.add('in-app');
 renderRecent();
+if (inApp) window.__appCheckPending();
 if (new URLSearchParams(location.search).has('shared')) openShared();
 else hwp.ensureHwpReady().catch((e) => { els.status.textContent = `렌더러를 불러오지 못했습니다: ${e.message || e}`; });
 

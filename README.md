@@ -34,6 +34,22 @@ python3 -m http.server 8765 -d public   # PC에서 확인: http://localhost:8765
 2. 안드로이드 Chrome으로 주소를 열고, 메뉴 → **홈 화면에 추가**(또는 "앱 설치")를 누릅니다.
 3. 첫 실행 때 약 53MB를 내려받아 저장합니다(와이파이 권장). 이후엔 오프라인 가능.
 
+## 안드로이드 앱(APK)
+`android/` 폴더는 위 웹앱(`public/`)을 통째로 넣은 WebView 앱입니다. 인터넷 없이 동작하고, 휴대폰의 **연결 앱**(파일 열기)과 **공유** 목록에 "문서 뷰어"로 나타납니다.
+
+설치: 저장소의 Releases에서 `doc-viewer-*.apk`를 휴대폰으로 내려받아 실행 → "출처를 알 수 없는 앱 설치" 허용.
+
+빌드(Android SDK, JDK 17 이상 필요):
+```bash
+node build.mjs
+cd android
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+DV_KEYSTORE=/path/docviewer.jks DV_KEYSTORE_PASSWORD=... DV_VERSION_CODE=2 DV_VERSION_NAME=1.1 ./gradlew assembleRelease
+# 결과: android/app/build/outputs/apk/release/app-release.apk
+```
+- 서명 키(`.jks`)는 저장소에 넣지 않습니다. **업데이트 APK는 처음과 같은 키로 서명해야** 기존 앱 위에 설치됩니다(키가 다르면 지우고 새로 설치해야 하며, 최근 파일 목록이 지워집니다).
+- 업데이트할 때마다 `DV_VERSION_CODE`를 1씩 올립니다.
+
 ## 한계
 - 한컴 전용 글꼴(함초롬바탕 등)은 대체 글꼴로 표시되므로 줄바꿈 위치·글자 간격이 원본과 조금 다를 수 있습니다.
 - 암호가 걸린 HWP 문서는 열지 못합니다(PDF는 가능).

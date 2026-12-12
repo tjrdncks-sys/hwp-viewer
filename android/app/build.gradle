@@ -1,0 +1,42 @@
+plugins { id 'com.android.application' }
+
+// 서명 키: 환경 변수로 받는다 (키 파일은 저장소에 넣지 않음)
+def ks = System.getenv('DV_KEYSTORE')
+
+android {
+    namespace 'io.github.tjrdncks.docviewer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.tjrdncks.docviewer'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv('DV_VERSION_CODE') ?: '1')
+        versionName System.getenv('DV_VERSION_NAME') ?: '1.0'
+    }
+    // 웹앱(public 폴더)을 그대로 앱 안에 넣는다
+    sourceSets { main { assets.srcDirs = ['../../public'] } }
+    androidResources {
+        ignoreAssetsPattern '!sw.js:!precache.js:!.*'
+        noCompress 'wasm', 'woff2', 'png'
+    }
+    signingConfigs {
+        if (ks) {
+            release {
+                storeFile file(ks)
+                storePassword System.getenv('DV_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('DV_KEY_ALIAS') ?: 'docviewer'
+                keyPassword System.getenv('DV_KEY_PASSWORD') ?: System.getenv('DV_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ks) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

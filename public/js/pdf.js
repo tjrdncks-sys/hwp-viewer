@@ -25,6 +25,7 @@ export async function openPdf(bytes) {
     wasmUrl: `${BASE}wasm/`,
     iccUrl: `${BASE}iccs/`,
     isEvalSupported: false,
+    useWorkerFetch: false, // 글꼴·cMap 등은 화면 쪽에서 받아 넘김(안드로이드 앱의 파일 제공 방식과 호환)
     enableXfa: false,
   });
   task.onPassword = (update, reason) => {
